@@ -217,8 +217,13 @@ export interface WikiConfigInput {
    *  replayed on top (the same locked update a turned-back autopush makes) and,
    *  with autopush, push those saves. An upstream rewound or rewritten on
    *  purpose is followed as it is: only saves it never held are replayed. The
-   *  running server watches the working tree, so notes pushed from elsewhere
-   *  are live without a restart. Turn it off where the checkout moves forward
+   *  running server watches the working tree, so notes pushed from elsewhere,
+   *  frontmatter and body alike, are live without a restart, also after an
+   *  update to the site's config has restarted the dev server in place: from
+   *  Astro 7.4 on (the start of the peer range) the content layer's loaders
+   *  move onto the restarted server's file watcher; before it they stay on the
+   *  closed one, and every page keeps its old title and description while its
+   *  body changes. Turn it off where the checkout moves forward
    *  by other means (a site that validates each upstream version before
    *  switching to it). default: the value of autopush */
   follow?: boolean;
