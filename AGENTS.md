@@ -92,7 +92,10 @@ npm test
   lists match the service's). Its findings are warnings unless the
   `--config` module exports `codeLanguage` (`'error'`, or places such as
   `{ script: 'error' }`) to make them fail the check; `scripts/check-language.mjs`
-  runs that check alone.
+  runs that check alone. Run by the sync service, check-content checks only
+  the pages its batch writes, which it names in `TRANSLATION_SYNC_FILES`
+  (one path per line, relative to the repository top): a page the batch
+  does not write never decides the batch.
 - `<meta name="inkbrush-note" content="<note id>">`: a note page declares
   its identity; the client never parses URLs. Optional
   `inkbrush-note-url` template for locale jumps.

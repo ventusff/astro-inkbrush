@@ -111,7 +111,10 @@ yourself in the browser on the
   read-only copy synced from another wiki has no source page: its source
   wiki owns the translations); the
   declaration sits at the repository top, so the check runs inside a
-  checkout and stops on a content root that is in none),
+  checkout and stops on a content root that is in none; run by that
+  service, it checks only the pages the batch writes, named in
+  `TRANSLATION_SYNC_FILES`, so a broken page elsewhere never holds a batch
+  back),
   `check-language.mjs` (that last check alone; its findings are warnings
   until the `--config` module exports `codeLanguage: 'error'`),
   `check-wikilinks.mjs` (dead or ambiguous `[[wikilinks]]`, dubious

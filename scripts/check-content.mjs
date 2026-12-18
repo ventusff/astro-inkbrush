@@ -28,6 +28,14 @@
  * `codeLanguage` export raises places to errors, which are findings.
  * scripts/check-language.mjs runs this check alone.
  *
+ * Run by the sync service, the check reads only the pages a batch writes:
+ * the service names them in `TRANSLATION_SYNC_FILES`, one path per line,
+ * relative to the repository top, and of the files under <root> that the
+ * globs match, only those are checked. Each file compiles on its own, so a
+ * page the batch does not write — a broken source page included — never
+ * decides whether the batch's pages pass. When none of the named files is a
+ * page under <root>, the run passes having checked none.
+ *
  * After the pipeline, the file's block map — the source line stamps the
  * in-place editor reads and writes blocks by — is verified: stamps must be
  * well-formed, disjoint and cover every block (src/lib/wiki-blocks-check.ts).
@@ -83,7 +91,7 @@
  * errors and whatever the plugins print go to stderr.
  */
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { compile } from '@mdx-js/mdx';
@@ -348,17 +356,35 @@ export function translationOf(root) {
 }
 
 /**
- * Check every matching file under `root`. Returns per-file findings and
+ * The files the translation sync service names for the batch it checks
+ * (`TRANSLATION_SYNC_FILES`: one path per line, relative to the repository
+ * top, where its declaration lies), as absolute paths; undefined when the
+ * service names none or the repository over `root` declares no translation.
+ * @param {string} root
+ * @param {string | undefined} listed
+ * @returns {string[] | undefined}
+ */
+export function filesNamedBySync(root, listed) {
+  if (listed === undefined) return undefined;
+  const declaration = findTranslationDeclaration(resolve(root));
+  if (declaration === null) return undefined;
+  const top = dirname(declaration);
+  return listed.split('\n').filter((line) => line !== '').map((line) => resolve(top, line));
+}
+
+/**
+ * Check every matching file under `root`; with `files`, only those of them
+ * that `files` names (absolute paths). Returns per-file findings and
  * code-language warnings (files without any are omitted) and the number of
  * files checked.
  * @param {string} root
- * @param {{ globs?: string[], skip?: string[], math?: boolean, allowEmpty?: boolean,
+ * @param {{ globs?: string[], skip?: string[], math?: boolean, allowEmpty?: boolean, files?: string[],
  *           site?: { remarkPlugins: unknown[], rehypePlugins: unknown[], remarkRehype?: unknown },
  *           frontmatter?: import('../src/lib/frontmatter-schema.ts').FrontmatterSchema }} [options]
  */
 export async function checkContent(
   root,
-  { globs = ['**/index.{md,mdx}'], skip = [], math = false, site, frontmatter } = {},
+  { globs = ['**/index.{md,mdx}'], skip = [], math = false, site, frontmatter, files } = {},
 ) {
   const absRoot = resolve(root);
   const translation = translationOf(absRoot);
@@ -366,8 +392,18 @@ export async function checkContent(
   const findings = [];
   const warnings = [];
   const codeLanguagePlaces = new Set();
+  // compared by real path: the root or a named path may reach the same file through a symlink
+  const real = (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const named = files === undefined ? null : new Set(files.map(real));
   let checked = 0;
   for (const file of [...contentFiles(absRoot, globs, skip)].sort()) {
+    if (named !== null && !named.has(real(file))) continue;
     checked += 1;
     const path = relative(absRoot, file).replaceAll('\\', '/');
     const result = await checkFile(readFileSync(file, 'utf8'), { path, pipeline, frontmatter, sourcePage: translation.sourcePage(file) });
@@ -404,6 +440,11 @@ const USAGE = `usage: check-content.mjs [<root>] [--glob <pattern>]... [--skip <
   --allow-empty      accept a corpus with zero matching files (without it, an
                      empty corpus fails — it certifies nothing)
   --help             print this usage
+
+Under the translation sync service, TRANSLATION_SYNC_FILES (one path per line,
+relative to the repository top) names the pages its batch writes, and only
+those of the matching files are checked; when none is under <root>, the run
+passes having checked none.
 
 Every file is compiled with the package's Markdown dialect (GFM with single
 tilde off, CJK-friendly emphasis) and the content guard; with --config, the
@@ -470,8 +511,11 @@ export async function main(argv) {
   }
 
   let result;
+  let files;
   try {
+    files = filesNamedBySync(root, process.env.TRANSLATION_SYNC_FILES);
     result = await checkContent(root, {
+      files,
       globs: globs.length > 0 ? globs : undefined,
       skip: many('skip'),
       math,
@@ -501,6 +545,10 @@ export async function main(argv) {
   if (findings.length > 0) {
     console.log(`\n${findings.length}/${checked} files have problems (${scope}).`);
     return 1;
+  }
+  if (files !== undefined) {
+    console.log(`✓ ${checked} files pass: the pages under ${root} among the ${files.length} files the translation sync service wrote (${scope})`);
+    return 0;
   }
   if (checked === 0 && !allowEmpty) {
     console.log(`✗ no files matched under ${root} — an empty corpus certifies nothing (pass --allow-empty when that is intended)`);

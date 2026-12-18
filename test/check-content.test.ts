@@ -271,3 +271,34 @@ test('warnings alone pass the run; the report lists them and says what to write 
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('under the sync service only the pages its batch writes are checked; a broken page it does not write decides nothing', async () => {
+  const repo = translatedRepo({ 'run/index.mdx': '表里写了 <位置>。\n', 'en/run/index.mdx': 'Written as `<position>`.\n' });
+  const listed = process.env.TRANSLATION_SYNC_FILES;
+  const log = console.log;
+  const run = async (files: string[]): Promise<number> => {
+    process.env.TRANSLATION_SYNC_FILES = files.join('\n');
+    console.log = () => {};
+    try {
+      return await main([join(repo, 'src/docs')]);
+    } finally {
+      console.log = log;
+    }
+  };
+  try {
+    assert.equal(await run(['src/docs/en/run/index.mdx', 'src/i18n/en.json']), 0);
+    assert.equal(await run(['src/i18n/en.json']), 0);
+    assert.equal(await run(['src/docs/run/index.mdx']), 1);
+    delete process.env.TRANSLATION_SYNC_FILES;
+    console.log = () => {};
+    try {
+      assert.equal(await main([join(repo, 'src/docs')]), 1);
+    } finally {
+      console.log = log;
+    }
+  } finally {
+    if (listed === undefined) delete process.env.TRANSLATION_SYNC_FILES;
+    else process.env.TRANSLATION_SYNC_FILES = listed;
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
